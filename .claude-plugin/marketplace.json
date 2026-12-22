@@ -1,0 +1,14 @@
+{
+  "name": "kaplinskis-security",
+  "owner": { "name": "kaplinskis security baseline maintainers" },
+  "metadata": {
+    "description": "Organization security baseline for AI coding agents (OWASP ASVS 5.0)."
+  },
+  "plugins": [
+    {
+      "name": "asvs-baseline",
+      "source": "./plugins/asvs-baseline",
+      "description": "Secure-coding guidance, ASVS 5.0 auditor and a Stop-hook security check for every repository."
+    }
+  ]
+}

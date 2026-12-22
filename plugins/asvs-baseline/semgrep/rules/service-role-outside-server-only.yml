@@ -1,0 +1,25 @@
+# Negative case verified manually (semgrep --test cannot hold an ok-only target):
+# a module starting with `import "server-only";` produces no finding.
+rules:
+  - id: service-role-outside-server-only
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A Supabase client is created with a privileged key ($KEY) in a module that does not
+      import "server-only". A privileged client bypasses RLS; keep it in a server-only
+      module, call it only after an explicit authorization check, and never import it
+      from client code (ASVS 8.2.1, 8.3.1, 13.3.2).
+    metadata:
+      asvs: ["8.2.1", "8.3.1", "13.3.2"]
+      cwe: "CWE-269: Improper Privilege Management"
+      category: security
+    patterns:
+      - pattern-not-inside: |
+          import "server-only";
+          ...
+      - pattern-either:
+          - pattern: createClient($URL, <... process.env.$KEY ...>, ...)
+          - pattern: createServerClient($URL, <... process.env.$KEY ...>, ...)
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: (?i).*(service_role|secret)

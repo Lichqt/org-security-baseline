@@ -1,0 +1,31 @@
+rules:
+  - id: nextjs-open-redirect
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A redirect target comes from request input (query string, form data or route
+      params). Accept only same-origin relative paths from an allowlist, or validate the
+      value with a safe-redirect helper before redirecting (ASVS 3.7.2).
+    metadata:
+      asvs: ["3.7.2"]
+      cwe: "CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"
+      category: security
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern: $SRC.get(...)
+          - metavariable-regex:
+              metavariable: $SRC
+              regex: (?i).*(searchparams|formdata|query|params)$
+      - pattern: $REQ.nextUrl.searchParams.get(...)
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $FN(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: (?i).*(safe|sanitiz|allowlist|allowed|validat).*
+    pattern-sinks:
+      - pattern: redirect($URL, ...)
+      - pattern: permanentRedirect($URL, ...)
+      - pattern: NextResponse.redirect($URL, ...)
+      - pattern: Response.redirect($URL, ...)

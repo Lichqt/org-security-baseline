@@ -1,0 +1,26 @@
+# Changelog
+
+## 1.0.0 — 2026-12-22
+
+First version of the baseline. ASVS fixed at OWASP ASVS 5.0.0, level L2 by default.
+
+### Plugin `asvs-baseline`
+
+- **Skill `secure-coding`:**
+  - `rules/core.md`: stack-independent rules for V1–V17.
+  - `packs/nextjs-supabase.md` and `packs/llm-features.md` (OWASP Top 10 for LLM Applications 2026).
+- **Skill `agent-asvs`:** vendored auditor, upstream commit `aac9ace`.
+- **Stop hook:** Semgrep (`p/owasp-top-ten` plus the baseline rules) and gitleaks run on the changed files.
+- **Semgrep rules:**
+  - `secret-env-in-client-code`
+  - `next-public-secret-env`
+  - `service-role-outside-server-only`
+  - `nextjs-open-redirect`
+  - `react-dangerous-html`
+  - `insecure-random-token`
+
+### Rollout and CI
+
+- **Repository templates:** `AGENTS.md` block, Cursor rules, `security` workflow, PR checklist, ASVS record skeleton.
+- **Reusable workflow `asvs-baseline`:** Semgrep 1.190.0, gitleaks 8.30.1, OSV-Scanner 2.8.1, and a drift check.
+- **Managed settings templates:** private marketplace, the plugin force-enabled, and a marketplace allowlist.

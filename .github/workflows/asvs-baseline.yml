@@ -1,0 +1,151 @@
+# Reusable workflow: organization security baseline (OWASP ASVS 5.0).
+# Called from each app repository's .github/workflows/security.yml (installed by install-into-repo.mjs):
+#
+#   jobs:
+#     asvs-baseline:
+#       uses: kaplinskis/org-security-baseline/.github/workflows/asvs-baseline.yml@v1
+#       with:
+#         baseline-ref: v1
+#       secrets:
+#         ASVS_BASELINE_TOKEN: ${{ secrets.ASVS_BASELINE_TOKEN }}
+#
+# Every tool is pinned: actions by commit SHA, the Semgrep image by digest, and the
+# gitleaks and OSV-Scanner binaries by SHA-256. To upgrade, change the version and
+# hash together, taking the hash from the official release's checksums file.
+name: asvs-baseline
+
+on:
+  workflow_call:
+    inputs:
+      baseline-ref:
+        description: Ref of org-security-baseline to take the Semgrep rules and installer from. Keep it equal to the @ref in `uses:`.
+        type: string
+        default: v1
+      semgrep-extra-configs:
+        description: Extra Semgrep configs, space-separated (for example "p/typescript rules/semgrep").
+        type: string
+        default: ""
+      gitleaks-full-history:
+        description: Scan the whole git history (true) or only the commits of this push or pull request (false).
+        type: boolean
+        default: true
+    secrets:
+      ASVS_BASELINE_TOKEN:
+        description: Read-only token for org-security-baseline. Needed while that repository is private.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  BASELINE_REPO: kaplinskis/org-security-baseline
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  OSV_SCANNER_VERSION: 2.8.1
+  OSV_SCANNER_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+
+jobs:
+  semgrep:
+    name: Semgrep (OWASP + baseline rules)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 # 1.190.0
+    steps:
+      - name: Checkout application
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout baseline rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.BASELINE_REPO }}
+          ref: ${{ inputs.baseline-ref }}
+          token: ${{ secrets.ASVS_BASELINE_TOKEN || github.token }}
+          path: .asvs-baseline
+          sparse-checkout: plugins/asvs-baseline/semgrep/rules
+          persist-credentials: false
+      - name: Scan
+        env:
+          EXTRA_CONFIGS: ${{ inputs.semgrep-extra-configs }}
+        run: |
+          extra=""
+          for c in $EXTRA_CONFIGS; do extra="$extra --config $c"; done
+          semgrep scan \
+            --config p/owasp-top-ten \
+            --config p/secrets \
+            --config .asvs-baseline/plugins/asvs-baseline/semgrep/rules \
+            $extra \
+            --exclude .asvs-baseline \
+            --metrics=off --disable-version-check --error
+
+  gitleaks:
+    name: gitleaks (hard-coded secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout application (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks ${{ env.GITLEAKS_VERSION }} (checksum verified)
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan
+        env:
+          FULL_HISTORY: ${{ inputs.gitleaks-full-history }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          args=(git . --redact --no-banner --exit-code 1)
+          [ -f .gitleaksignore ] && args+=(--gitleaks-ignore-path .gitleaksignore)
+          if [ "$FULL_HISTORY" != "true" ] && [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            args+=(--log-opts="${BASE_SHA}..HEAD")
+          fi
+          "$RUNNER_TEMP/gitleaks" "${args[@]}"
+
+  osv-scanner:
+    name: OSV-Scanner (vulnerable dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout application
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install OSV-Scanner ${{ env.OSV_SCANNER_VERSION }} (checksum verified)
+        run: |
+          f="osv-scanner_linux_amd64"
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/$f"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      - name: Scan lockfiles
+        # Reviewed exceptions go in osv-scanner.toml ([[IgnoredVulns]] with id, reason and ignoreUntil).
+        run: '"$RUNNER_TEMP/osv-scanner" scan source -r .'
+
+  baseline-drift:
+    name: Baseline files up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout application
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.BASELINE_REPO }}
+          ref: ${{ inputs.baseline-ref }}
+          token: ${{ secrets.ASVS_BASELINE_TOKEN || github.token }}
+          path: .asvs-baseline
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Check
+        run: node .asvs-baseline/scripts/install-into-repo.mjs . --check

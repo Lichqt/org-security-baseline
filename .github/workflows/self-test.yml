@@ -1,0 +1,98 @@
+# CI for the baseline repository itself.
+name: self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  SEMGREP_VERSION: 1.190.0
+  CLAUDE_CODE_VERSION: 2.1.356
+
+jobs:
+  unit:
+    name: Unit tests and ASVS citations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Stop hook and installer tests
+        run: node --test "plugins/asvs-baseline/scripts/*.test.mjs" "scripts/*.test.mjs"
+      - name: Every cited ASVS ID exists in ASVS 5.0.0
+        run: node scripts/check-asvs-refs.mjs
+
+  semgrep-rules:
+    name: Semgrep rule tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 # 1.190.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: semgrep --test --metrics=off plugins/asvs-baseline/semgrep/rules
+
+  plugin:
+    name: Plugin and marketplace manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+      - run: claude plugin validate ./plugins/asvs-baseline
+      - run: claude plugin validate .
+
+  hook-e2e:
+    name: Stop hook with real semgrep and gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install semgrep and gitleaks
+        run: |
+          python3 -m pip install --quiet "semgrep==${SEMGREP_VERSION}"
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/$f" -C /usr/local/bin gitleaks
+      - name: Changed files with a planted secret and an XSS sink are blocked
+        run: |
+          repo="$RUNNER_TEMP/app"
+          mkdir -p "$repo/src" && cd "$repo"
+          git init -q && git config user.email ci@example.invalid && git config user.name ci
+          echo "# app" > README.md && git add . && git commit -qm init
+          # The key is assembled at runtime so this workflow file itself holds no secret-shaped string.
+          printf 'export const k = "AKIA%s";\n' 'Z7SAMPLEKEY23456' > src/config.ts
+          printf 'export const V = ({ h }: { h: string }) => <div dangerouslySetInnerHTML={{ __html: h }} />;\n' > src/v.tsx
+          out=$(echo "{\"cwd\":\"$repo\",\"session_id\":\"ci\",\"stop_hook_active\":false}" | node "$GITHUB_WORKSPACE/plugins/asvs-baseline/scripts/stop-check.mjs")
+          echo "$out"
+          echo "$out" | node -e '
+            const o = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const fail = (m) => { console.error(m); process.exit(1); };
+            if (o.decision !== "block") fail("expected a block decision");
+            if (!/\[gitleaks [^\]]+\] src\/config\.ts:1/.test(o.reason)) fail("gitleaks finding missing");
+            if (!/react-dangerous-html\] src\/v\.tsx:1/.test(o.reason)) fail("semgrep finding missing");
+            if (o.reason.includes("AKIA" + "Z7SAMPLEKEY23456")) fail("secret not redacted");
+          '

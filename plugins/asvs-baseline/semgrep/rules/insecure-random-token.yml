@@ -1,0 +1,20 @@
+rules:
+  - id: insecure-random-token
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Math.random() is not a CSPRNG and must not produce security values ($VAR). Use
+      crypto.randomUUID() or crypto.getRandomValues() / node:crypto randomBytes()
+      (ASVS 11.5.1, 7.2.3).
+    metadata:
+      asvs: ["11.5.1", "7.2.3"]
+      cwe: "CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: const $VAR = <... Math.random() ...>;
+          - pattern: let $VAR = <... Math.random() ...>;
+          - pattern: $VAR = <... Math.random() ...>;
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i).*(token|secret|nonce|otp|code|password|salt|session|key).*

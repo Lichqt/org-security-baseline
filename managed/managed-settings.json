@@ -1,0 +1,16 @@
+{
+  "extraKnownMarketplaces": {
+    "kaplinskis-security": {
+      "source": { "source": "github", "repo": "kaplinskis/org-security-baseline" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "asvs-baseline@kaplinskis-security": true
+  },
+  "strictKnownMarketplaces": [
+    { "source": "github", "repo": "anthropics/claude-plugins-official" },
+    { "source": "github", "repo": "kaplinskis/*" },
+    { "source": "skills-dir" }
+  ]
+}
