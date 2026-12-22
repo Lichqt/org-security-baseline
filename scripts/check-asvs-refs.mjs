@@ -24,7 +24,7 @@ const SCANNED = [
   path.join(PLUGIN, "skills", "secure-coding"),
   path.join(PLUGIN, "semgrep", "rules"),
   path.join(ROOT, "templates"),
-  path.join(ROOT, "managed"),
+  path.join(PLUGIN, "hooks"),
 ];
 const EXPLAIN = process.argv.includes("--explain");
 
@@ -46,14 +46,14 @@ export function loadRequirements() {
 /**
  * Lists files to scan, recursively.
  * @param {string} dir Directory.
- * @return {string[]} Markdown and YAML file paths.
+ * @return {string[]} Markdown, YAML and JSON file paths (JSON for prompts such as the hook's).
  */
 function walk(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) return walk(p);
-    return /\.(md|mdc|ya?ml)$/i.test(e.name) ? [p] : [];
+    return /\.(md|mdc|ya?ml|json)$/i.test(e.name) ? [p] : [];
   });
 }
 

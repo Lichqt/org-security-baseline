@@ -8,7 +8,7 @@ It works in three layers. Each one catches what the previous one misses:
    - Claude Code: the `asvs-baseline` plugin with the `secure-coding` skill. Each repository's `.claude/settings.json` offers it to whoever opens the repository, so developers install nothing by hand.
    - Cursor: the generated `.cursor/rules/asvs-*.mdc` files.
    - Any other agent: the `AGENTS.md` block.
-2. **Local check.** In Claude Code, the plugin's `Stop` hook runs Semgrep and gitleaks on the changed files before the agent finishes, and hands any findings back to it.
+2. **Local review.** In Claude Code, when the agent ends a turn in which it wrote code, the plugin's `Stop` hook has a separate reviewer agent check those files against the ASVS rules and hands any findings back to it. Nothing has to be installed.
 3. **CI check and accountability.** The reusable `asvs-baseline` CI workflow runs Semgrep, gitleaks, OSV-Scanner and a drift check on every pull request, whoever or whatever wrote the code. It never blocks a merge: a red check is the warning, and merging with it red is recorded as an accepted risk (see [Accepting a risk](#accepting-a-risk)).
 
 ## Contents
@@ -17,8 +17,8 @@ It works in three layers. Each one catches what the previous one misses:
 |---|---|
 | `plugins/asvs-baseline/skills/secure-coding/` | Write-time guidance: `SKILL.md` (procedure), `rules/core.md` (stack-independent rules per ASVS chapter, the single source for Cursor too), `packs/` (Next.js + Supabase, LLM features) |
 | `plugins/asvs-baseline/skills/agent-asvs/` | ASVS 5.0 auditor. A vendored copy (MIT, pinned commit in `VENDORED.md`) whose `reference/` holds the official requirement text |
-| `plugins/asvs-baseline/hooks/`, `scripts/stop-check.mjs` | Stop hook: Semgrep and gitleaks on the changed files, secrets redacted |
-| `plugins/asvs-baseline/semgrep/rules/` | Baseline Semgrep rules, each with a test file |
+| `plugins/asvs-baseline/hooks/hooks.json` | Stop hook: a reviewer agent checks the files Claude wrote in the turn |
+| `plugins/asvs-baseline/semgrep/rules/` | Baseline Semgrep rules, each with a test file, copied into each application for CI |
 | `.claude-plugin/marketplace.json` | The marketplace `security-baseline` |
 | `templates/repo/` | What `install-into-repo.mjs` puts in each application repository |
 | `scripts/install-into-repo.mjs` | Installs, updates or checks the baseline in one repository |
