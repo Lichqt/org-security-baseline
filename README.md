@@ -19,7 +19,7 @@ It works in three layers. Each one catches what the previous one misses:
 | `plugins/asvs-baseline/skills/agent-asvs/` | ASVS 5.0 auditor. A vendored copy (MIT, pinned commit in `VENDORED.md`) whose `reference/` holds the official requirement text |
 | `plugins/asvs-baseline/hooks/`, `scripts/stop-check.mjs` | Stop hook: Semgrep and gitleaks on the changed files, secrets redacted |
 | `plugins/asvs-baseline/semgrep/rules/` | Baseline Semgrep rules, each with a test file |
-| `.claude-plugin/marketplace.json` | The private marketplace `kaplinskis-security` |
+| `.claude-plugin/marketplace.json` | The marketplace `lichqt-security` |
 | `managed/` | Managed settings and organization `CLAUDE.md` templates, with rollout steps |
 | `templates/repo/` | What `install-into-repo.mjs` puts in each application repository |
 | `scripts/install-into-repo.mjs` | Installs, updates or checks the baseline in one repository |
@@ -31,9 +31,8 @@ It works in three layers. Each one catches what the previous one misses:
 
 ### Organization (once)
 
-1. Push this repository to `kaplinskis/org-security-baseline` as a private repository, and tag the release `v1`.
-2. Repository settings, **Actions → General → Access**: allow access from repositories in the organization, so that they can call the reusable workflow. No token or secret is needed: CI never fetches files from this repository.
-3. Roll out the managed settings (see [managed/README.md](managed/README.md)).
+1. This repository lives at `Lichqt/org-security-baseline` and is public, so any repository can call its reusable workflow without a token or secret. Tag each release `v1`. If it is ever made private, allow callers in **Actions → General → Access**.
+2. Roll out the managed settings (see [managed/README.md](managed/README.md)).
 
 ### Each application repository
 

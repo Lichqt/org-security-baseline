@@ -3,7 +3,7 @@
 #
 #   jobs:
 #     asvs-baseline:
-#       uses: kaplinskis/org-security-baseline/.github/workflows/asvs-baseline.yml@v1
+#       uses: Lichqt/org-security-baseline/.github/workflows/asvs-baseline.yml@v1
 #
 # It fetches nothing from this repository: the installer copies the Semgrep rules into the
 # app (.semgrep/asvs-baseline/) and records the version in .asvs-baseline.json and the file hashes

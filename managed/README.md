@@ -8,14 +8,13 @@ Source: Claude Code docs, [managed settings](https://code.claude.com/docs/en/man
 
 | File | What it does |
 |---|---|
-| `managed-settings.json` | Registers the private marketplace `kaplinskis-security`, force-enables `asvs-baseline@kaplinskis-security`, and allows only the official marketplace, `kaplinskis/*` repositories and skills directories. |
+| `managed-settings.json` | Registers the marketplace `lichqt-security`, force-enables `asvs-baseline@lichqt-security`, and allows only the official marketplace, `Lichqt/org-security-baseline` and skills directories. |
 | `CLAUDE.md` | Organization instructions loaded in every session: ASVS 5.0 L2, use the skill, never weaken a check. |
 
 ## Prerequisites
 
-1. Push this repository to `kaplinskis/org-security-baseline` (private) and tag `v1`.
-2. Every developer needs read access to that repository with their own git credentials. Claude Code clones the marketplace with them.
-3. Claude Code 2.1.223 or later, for the `kaplinskis/*` wildcard in `strictKnownMarketplaces`.
+1. This repository is public at `Lichqt/org-security-baseline`, with the release tagged `v1`.
+2. Claude Code clones the marketplace from it. Because it is public, developers need no access or credentials for it.
 
 ## Option A: admin console (Team and Enterprise plans)
 
@@ -43,6 +42,6 @@ Claude Code no longer reads the old Windows path `C:\ProgramData\ClaudeCode\`. A
 ## Verify on one machine
 
 1. Run `claude` in any repository.
-2. Run `/plugin` and check that `asvs-baseline` is installed and enabled from `kaplinskis-security`.
+2. Run `/plugin` and check that `asvs-baseline` is installed and enabled from `lichqt-security`.
 3. Run `/memory` and check that the organization `CLAUDE.md` is listed.
 4. Ask for a small code change and check that the agent loads `asvs-baseline:secure-coding`. When the turn ends, the status line shows "ASVS baseline: scanning changed files...".

@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   asvs-baseline:
-    uses: kaplinskis/org-security-baseline/.github/workflows/asvs-baseline.yml@{{REF}}
+    uses: Lichqt/org-security-baseline/.github/workflows/asvs-baseline.yml@{{REF}}

@@ -2,7 +2,7 @@
   "name": "asvs-baseline",
   "version": "1.0.0",
   "description": "OWASP ASVS 5.0 (L2 by default) secure-coding guidance, auditor and Stop-hook check for AI coding agents.",
-  "author": { "name": "kaplinskis security baseline maintainers" },
+  "author": { "name": "Lichqt security baseline maintainers" },
   "license": "UNLICENSED",
   "keywords": ["security", "owasp", "asvs", "secure-coding"]
 }

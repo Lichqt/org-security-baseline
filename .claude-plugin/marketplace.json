@@ -1,6 +1,6 @@
 {
-  "name": "kaplinskis-security",
-  "owner": { "name": "kaplinskis security baseline maintainers" },
+  "name": "lichqt-security",
+  "owner": { "name": "Lichqt security baseline maintainers" },
   "metadata": {
     "description": "Organization security baseline for AI coding agents (OWASP ASVS 5.0)."
   },
