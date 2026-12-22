@@ -9,6 +9,13 @@
 # app (.semgrep/asvs-baseline/) and records the version in .asvs-baseline.json and the file hashes
 # in .asvs-baseline.sha256. The baseline-drift job checks both against BASELINE_VERSION below.
 #
+# The checks never block a merge: red is the warning. On a pull request with red checks, the
+# summary job keeps one comment explaining that merging accepts the risk and how to give a reason
+# (/accept-risk <reason>). When such a pull request is merged, record-risk opens an issue labelled
+# security-risk-accepted with who merged, what failed and the reason, if any. The caller must
+# trigger on pull_request types [opened, synchronize, reopened, closed] and grant the permissions
+# listed in templates/repo/.github/workflows/security.yml.
+#
 # Every tool is pinned: actions by commit SHA, the Semgrep image by digest, and the
 # gitleaks and OSV-Scanner binaries by SHA-256. To upgrade, change the version and
 # hash together, taking the hash from the official release's checksums file.
@@ -40,6 +47,7 @@ env:
 jobs:
   semgrep:
     name: Semgrep (OWASP + baseline rules)
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
@@ -59,6 +67,7 @@ jobs:
 
   gitleaks:
     name: gitleaks (hard-coded secrets)
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -91,6 +100,7 @@ jobs:
 
   osv-scanner:
     name: OSV-Scanner (vulnerable dependencies)
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -118,6 +128,7 @@ jobs:
 
   baseline-drift:
     name: Baseline files up to date
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -142,3 +153,110 @@ jobs:
             exit 1
           fi
           echo "ASVS baseline $BASELINE_VERSION is installed and unmodified."
+
+  summary:
+    name: Security summary
+    needs: [semgrep, gitleaks, osv-scanner, baseline-drift]
+    if: always() && github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A pull request from a fork gets a read-only token: the comment is a courtesy, never a failure.
+    continue-on-error: true
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          marker='<!-- asvs-baseline:summary -->'
+          failed=$(jq -r '{"semgrep": "Semgrep (OWASP + baseline rules)", "gitleaks": "gitleaks (hard-coded secrets)", "osv-scanner": "OSV-Scanner (vulnerable dependencies)", "baseline-drift": "Baseline files up to date"} as $names
+            | to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- " + $names[.key]' <<<"$RESULTS")
+          existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$failed" ]; then
+            body="$marker
+          ### ⚠️ ASVS security baseline: checks failed
+
+          $failed
+
+          See the findings in [this run]($RUN_URL).
+
+          These checks do not block the merge. **Merging with them red accepts the risk:** an issue labelled \`security-risk-accepted\` will record who merged and what failed. To record why, comment \`/accept-risk <reason>\` before merging."
+          elif [ -n "$existing" ]; then
+            body="$marker
+          ### ✅ ASVS security baseline: all checks pass
+
+          The earlier failures are fixed ([run]($RUN_URL))."
+          else
+            echo "All checks pass; no comment needed."
+            exit 0
+          fi
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -f body="$body" >/dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$body" >/dev/null
+          fi
+
+  record-risk:
+    name: Record accepted risk
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Open an issue if the pull request was merged with red or unfinished checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGED_BY: ${{ github.event.pull_request.merged_by.login }}
+          MERGED_AT: ${{ github.event.pull_request.merged_at }}
+        run: |
+          # Latest run of each scan job on the merged head commit (this closed run adds skipped ones).
+          problems=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100" --paginate --jq '.check_runs[]' | jq -s '
+            map(select(.name | test("(Semgrep \\(OWASP \\+ baseline rules\\)|gitleaks \\(hard-coded secrets\\)|OSV-Scanner \\(vulnerable dependencies\\)|Baseline files up to date)$")))
+            | map(select(.conclusion != "skipped"))
+            | if length == 0 then [{name: "ASVS baseline checks", state: "never ran on this commit", url: null}]
+              else group_by(.name) | map(max_by(.id))
+                | map(select(.status != "completed" or ((.conclusion == "success" or .conclusion == "neutral") | not)))
+                | map({name, state: (if .status != "completed" then "had not finished" else .conclusion end), url: .html_url})
+              end')
+          if [ "$(jq length <<<"$problems")" -eq 0 ]; then
+            echo "Merged with every ASVS baseline check green: nothing to record."
+            exit 0
+          fi
+          acceptance=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.body | test("^\\s*/accept-risk\\b"))' | jq -s 'last // empty')
+          if [ -n "$acceptance" ]; then
+            reason=$(jq -r '"\(.body | sub("^\\s*/accept-risk\\s*"; "") | if . == "" then "(empty)" else . end)\n\n— @\(.user.login), [comment](\(.html_url))"' <<<"$acceptance")
+          else
+            reason="No reason given (nobody commented \`/accept-risk <reason>\` before the merge)."
+          fi
+          {
+            echo "Pull request $PR_URL was merged with ASVS baseline checks that were not green."
+            echo
+            echo "- **Merged by:** @$MERGED_BY"
+            echo "- **Merged at:** $MERGED_AT"
+            echo "- **Commit checked:** $HEAD_SHA"
+            echo
+            echo "### Checks"
+            echo
+            jq -r '.[] | "- \(.name): **\(.state)**" + (if .url then " ([details](\(.url)))" else "" end)' <<<"$problems"
+            echo
+            echo "### Reason given"
+            echo
+            echo "$reason"
+            echo
+            echo "Close this issue once the findings are fixed on the default branch, or once the exception is documented."
+          } > "$RUNNER_TEMP/body.md"
+          gh label create security-risk-accepted -R "$REPO" --color B60205 --description "Merged with failing ASVS baseline checks" --force
+          gh issue create -R "$REPO" --title "Security risk accepted: PR #$PR $PR_TITLE" --body-file "$RUNNER_TEMP/body.md" --label security-risk-accepted

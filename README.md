@@ -9,7 +9,7 @@ It works in three layers. Each one catches what the previous one misses:
    - Cursor: the generated `.cursor/rules/asvs-*.mdc` files.
    - Any other agent: the `AGENTS.md` block.
 2. **Local check.** In Claude Code, the plugin's `Stop` hook runs Semgrep and gitleaks on the changed files before the agent finishes, and hands any findings back to it.
-3. **Enforcement.** The reusable `asvs-baseline` CI workflow runs Semgrep, gitleaks, OSV-Scanner and a drift check on every pull request, whoever or whatever wrote the code. Make it a required status check.
+3. **CI check and accountability.** The reusable `asvs-baseline` CI workflow runs Semgrep, gitleaks, OSV-Scanner and a drift check on every pull request, whoever or whatever wrote the code. It never blocks a merge: a red check is the warning, and merging with it red is recorded as an accepted risk (see [Accepting a risk](#accepting-a-risk)).
 
 ## Contents
 
@@ -49,11 +49,19 @@ To force the plugin on every machine regardless of the repository, add the same 
 Then, on a feature branch of the application:
 1. Review and commit the generated files.
 2. Fill in `docs/security/asvs/README.md` (owner, scope, N/A requirements).
-3. Make the `security` workflow a required check on `main`.
 
 Existing repositories may have findings on the first run:
 - A **leaked secret** must be rotated first. Then add its fingerprint to `.gitleaksignore`, or set `gitleaks-full-history: false` to scan only new commits.
 - A **vulnerable dependency** is fixed within the documented time frames. Each exception goes in `osv-scanner.toml` with a reason and an `ignoreUntil` date.
+
+## Accepting a risk
+
+The `security` checks never block a merge. When one fails on a pull request:
+
+1. The pull request gets one comment listing the failed checks, with a link to the findings. It says that merging accepts the risk and how to give a reason: comment `/accept-risk <reason>`. The comment turns green when the checks pass again.
+2. If the pull request is merged while a check is red or still running, an issue titled `Security risk accepted: PR #N …` is opened with the label `security-risk-accepted`. It records who merged and when, which checks failed (with links), and the last `/accept-risk` reason, or "No reason given".
+
+List open accepted risks with the issue filter `is:open label:security-risk-accepted`, and close each one when the findings are fixed or the exception is documented. A direct push to `main`, without a pull request, is still scanned (red mark on the commit) but opens no issue.
 
 ## Moving the baseline to another owner
 

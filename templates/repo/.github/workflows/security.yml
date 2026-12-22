@@ -4,11 +4,16 @@ name: security
 
 on:
   pull_request:
+    # closed: when a pull request is merged with red checks, an issue records who accepted the risk.
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
 
 permissions:
   contents: read
+  checks: read          # read the check results of a merged pull request
+  issues: write         # open the security-risk-accepted issue
+  pull-requests: write  # keep one summary comment on the pull request
 
 jobs:
   asvs-baseline:

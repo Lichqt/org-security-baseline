@@ -6,6 +6,6 @@ All code in this repository must meet **OWASP ASVS 5.0.0 at level {{LEVEL}}**. T
 - **Cursor:** the rules in `.cursor/rules/asvs-*.mdc` apply automatically.
 - **Any other agent, or Claude Code without the plugin:** read `.cursor/rules/asvs-core.mdc` and the `asvs-<pack>.mdc` files that match your change before writing code. They hold the same rules.
 
-The `security` CI workflow (Semgrep, gitleaks, OSV-Scanner) must pass before merging. Do not weaken or skip a check to make it pass. Fix the code, or explain the suppression in the pull request.
+The `security` CI workflow (Semgrep, gitleaks, OSV-Scanner) runs on every pull request. Fix a red check before merging: merging with it red is recorded as an accepted risk in a `security-risk-accepted` issue. Do not weaken or skip a check to make it pass. Fix the code, or explain the suppression in the pull request.
 
 Installed by org-security-baseline {{VERSION}} with packs: {{PACKS}}. Do not edit between the markers: run `install-into-repo.mjs` from the baseline repository instead.
