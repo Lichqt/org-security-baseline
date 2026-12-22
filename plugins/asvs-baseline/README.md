@@ -13,4 +13,4 @@ This plugin carries the organization's secure-coding baseline: OWASP ASVS 5.0.0,
 
 ## Setup
 
-The organization enables this plugin through managed settings: see `managed/README.md` at the repository root. For the hook to work locally, install Semgrep (`pipx install semgrep`) and gitleaks (from its GitHub releases).
+Each application gets this plugin through the `.claude/settings.json` that `install-into-repo.mjs` writes: Claude Code offers to install it when the repository is opened. For the hook to work locally, install Semgrep (`pipx install semgrep`) and gitleaks (from its GitHub releases).

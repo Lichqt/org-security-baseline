@@ -5,7 +5,7 @@ The organization's security baseline for code written by AI coding agents (Claud
 It works in three layers. Each one catches what the previous one misses:
 
 1. **Guidance.** The agent knows the rules while it writes:
-   - Claude Code: the `asvs-baseline` plugin with the `secure-coding` skill, enabled for everyone through managed settings.
+   - Claude Code: the `asvs-baseline` plugin with the `secure-coding` skill. Each repository's `.claude/settings.json` offers it to whoever opens the repository, so developers install nothing by hand.
    - Cursor: the generated `.cursor/rules/asvs-*.mdc` files.
    - Any other agent: the `AGENTS.md` block.
 2. **Local check.** In Claude Code, the plugin's `Stop` hook runs Semgrep and gitleaks on the changed files before the agent finishes, and hands any findings back to it.
@@ -19,8 +19,7 @@ It works in three layers. Each one catches what the previous one misses:
 | `plugins/asvs-baseline/skills/agent-asvs/` | ASVS 5.0 auditor. A vendored copy (MIT, pinned commit in `VENDORED.md`) whose `reference/` holds the official requirement text |
 | `plugins/asvs-baseline/hooks/`, `scripts/stop-check.mjs` | Stop hook: Semgrep and gitleaks on the changed files, secrets redacted |
 | `plugins/asvs-baseline/semgrep/rules/` | Baseline Semgrep rules, each with a test file |
-| `.claude-plugin/marketplace.json` | The marketplace `lichqt-security` |
-| `managed/` | Managed settings and organization `CLAUDE.md` templates, with rollout steps |
+| `.claude-plugin/marketplace.json` | The marketplace `security-baseline` |
 | `templates/repo/` | What `install-into-repo.mjs` puts in each application repository |
 | `scripts/install-into-repo.mjs` | Installs, updates or checks the baseline in one repository |
 | `scripts/check-asvs-refs.mjs` | Fails if any cited ASVS ID is not in ASVS 5.0.0 |
@@ -31,8 +30,8 @@ It works in three layers. Each one catches what the previous one misses:
 
 ### Organization (once)
 
-1. This repository lives at `Lichqt/org-security-baseline` and is public, so any repository can call its reusable workflow without a token or secret. Tag each release `v1`. If it is ever made private, allow callers in **Actions → General → Access**.
-2. Roll out the managed settings (see [managed/README.md](managed/README.md)).
+1. Host this repository on GitHub under your organization (below, `<owner>/org-security-baseline`) and tag the release `v1`. Nothing in it names an owner: the installer reads it from this checkout's `origin` remote.
+2. If the repository is private, go to its **Settings → Actions → General → Access** and allow access from repositories in the organization, so that they can call the reusable workflow. Members already have read access, which Claude Code uses to fetch the plugin. A public repository needs neither step. No token or secret is needed: CI never fetches files from this repository.
 
 ### Each application repository
 
@@ -40,7 +39,12 @@ It works in three layers. Each one catches what the previous one misses:
 node scripts/install-into-repo.mjs ../my-app            # packs detected from package.json
 node scripts/install-into-repo.mjs ../my-app --packs nextjs-supabase,llm-features --level L2
 node scripts/install-into-repo.mjs ../my-app --check    # exit 1 if the installed files drifted
+node scripts/install-into-repo.mjs ../my-app --source <owner>/org-security-baseline   # only when this checkout has no GitHub origin
 ```
+
+Besides the Cursor rules, `AGENTS.md` block and CI workflow, the installer adds this baseline's marketplace to the application's `.claude/settings.json` and enables the `asvs-baseline` plugin there, keeping every other setting. When someone opens the repository in Claude Code and trusts it, Claude Code offers to install the plugin.
+
+To force the plugin on every machine regardless of the repository, add the same `extraKnownMarketplaces` and `enabledPlugins` entries to Claude Code managed settings (admin console or `managed-settings.json`; see the [Claude Code docs](https://code.claude.com/docs/en/settings)). The baseline does not need it.
 
 Then, on a feature branch of the application:
 1. Review and commit the generated files.
@@ -50,6 +54,12 @@ Then, on a feature branch of the application:
 Existing repositories may have findings on the first run:
 - A **leaked secret** must be rotated first. Then add its fingerprint to `.gitleaksignore`, or set `gitleaks-full-history: false` to scan only new commits.
 - A **vulnerable dependency** is fixed within the documented time frames. Each exception goes in `osv-scanner.toml` with a reason and an `ignoreUntil` date.
+
+## Moving the baseline to another owner
+
+1. Transfer the repository (for example from a personal account to the organization) and keep the `v1` tag.
+2. If it is private, set **Actions → General → Access** as above.
+3. In each application, on a feature branch, re-run `install-into-repo.mjs` from a checkout of the moved repository with `--source <new-owner>/org-security-baseline` (the application remembers the old one), and merge the result. It rewrites the `uses:` line of the `security` workflow and the marketplace in `.claude/settings.json`.
 
 ## Updating
 

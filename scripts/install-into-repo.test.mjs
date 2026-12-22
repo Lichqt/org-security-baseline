@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, detectPacks, upsertBlock } from "./install-into-repo.mjs";
+import { main, detectPacks, upsertBlock, parseGithubRepo, mergeClaudeSettings } from "./install-into-repo.mjs";
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "asvs-install-test-"));
 after(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -23,12 +23,14 @@ function makeRepo(files) {
   return dir;
 }
 
-/** Runs main() with console output silenced. */
+const SOURCE = "acme/org-security-baseline";
+
+/** Runs main() with console output silenced, against a fixed baseline repository unless opts sets one. */
 function run(opts) {
   const { log, warn, error } = console;
   console.log = console.warn = console.error = () => {};
   try {
-    return main({ check: false, ...opts });
+    return main({ check: false, ...(opts.check || opts.keepSource ? {} : { source: SOURCE }), ...opts });
   } finally {
     Object.assign(console, { log, warn, error });
   }
@@ -67,7 +69,11 @@ test("installs, keeps existing AGENTS.md content, and is idempotent", () => {
   assert.match(core, /^---\ndescription: .+\nalwaysApply: true\n---\n/);
   assert.match(core, /# Procedure\n\n## While writing/);
   assert.doesNotMatch(fs.readFileSync(path.join(repo, ".cursor/rules/asvs-nextjs-supabase.mdc"), "utf8"), /rules\/core\.md/);
-  assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /asvs-baseline\.yml@v1\n/);
+  assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /uses: acme\/org-security-baseline\/\.github\/workflows\/asvs-baseline\.yml@v1\n/);
+  const settings = JSON.parse(fs.readFileSync(path.join(repo, ".claude/settings.json"), "utf8"));
+  assert.deepEqual(settings.extraKnownMarketplaces["security-baseline"], { source: { source: "github", repo: SOURCE } });
+  assert.equal(settings.enabledPlugins["asvs-baseline@security-baseline"], true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(repo, ".asvs-baseline.json"), "utf8")).source, SOURCE);
 
   const before = snapshot(repo);
   assert.equal(run({ repo }), 0);
@@ -146,4 +152,50 @@ test("the reusable workflow expects the version the installer writes", () => {
   const workflow = fs.readFileSync(path.join(root, ".github/workflows/asvs-baseline.yml"), "utf8");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugins/asvs-baseline/.claude-plugin/plugin.json"), "utf8"));
   assert.equal(workflow.match(/^\s+BASELINE_VERSION: (\S+)$/m)?.[1], plugin.version);
+});
+
+test("reads owner/repo from github.com remotes", () => {
+  for (const url of [
+    "https://github.com/acme/org-security-baseline.git",
+    "https://github.com/acme/org-security-baseline",
+    "https://someone@github.com/acme/org-security-baseline.git\n",
+    "git@github.com:acme/org-security-baseline.git",
+    "ssh://git@github.com/acme/org-security-baseline.git",
+  ]) assert.equal(parseGithubRepo(url), "acme/org-security-baseline", url);
+  assert.equal(parseGithubRepo("https://gitlab.com/acme/org-security-baseline.git"), null);
+  assert.equal(parseGithubRepo("https://github.com/acme"), null);
+});
+
+test("merges Claude settings, keeping other keys, and leaves correct files untouched", () => {
+  const current = `{\n  "permissions": { "allow": ["Bash(npm test)"] },\n  "enabledPlugins": { "other@market": false }\n}\n`;
+  const merged = JSON.parse(mergeClaudeSettings(current, SOURCE));
+  assert.deepEqual(merged.permissions, { allow: ["Bash(npm test)"] });
+  assert.equal(merged.enabledPlugins["other@market"], false);
+  assert.equal(merged.enabledPlugins["asvs-baseline@security-baseline"], true);
+  const done = mergeClaudeSettings(current, SOURCE);
+  assert.equal(mergeClaudeSettings(done.replace(/\n/g, "\n\n"), SOURCE), done.replace(/\n/g, "\n\n"), "already correct: formatting kept");
+  assert.throws(() => mergeClaudeSettings("{ nope", SOURCE), /not valid JSON/);
+});
+
+test("check reports a disabled plugin, and the source is remembered and can move", () => {
+  const repo = makeRepo({ ".claude/settings.json": `{ "model": "opus" }\n` });
+  run({ repo, packs: [] });
+  const file = path.join(repo, ".claude/settings.json");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).model, "opus");
+  const settings = JSON.parse(fs.readFileSync(file, "utf8"));
+  settings.enabledPlugins["asvs-baseline@security-baseline"] = false;
+  fs.writeFileSync(file, JSON.stringify(settings));
+  assert.equal(run({ repo, check: true }), 1);
+  run({ repo, keepSource: true });
+  assert.equal(run({ repo, check: true }), 0);
+
+  run({ repo, source: "neworg/org-security-baseline" });
+  assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /uses: neworg\/org-security-baseline\//);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).extraKnownMarketplaces["security-baseline"].source.repo, "neworg/org-security-baseline");
+  run({ repo, keepSource: true });
+  assert.equal(run({ repo, check: true }), 0, "the moved source is remembered");
+});
+
+test("rejects a malformed --source", () => {
+  assert.throws(() => run({ repo: makeRepo({}), packs: [], source: "not a repo" }), /--source must look like owner\/repo/);
 });

@@ -23,4 +23,4 @@ First version of the baseline. ASVS fixed at OWASP ASVS 5.0.0, level L2 by defau
 
 - **Repository templates:** `AGENTS.md` block, Cursor rules, `security` workflow, PR checklist, ASVS record skeleton.
 - **Reusable workflow `asvs-baseline`:** Semgrep 1.190.0, gitleaks 8.30.1, OSV-Scanner 2.8.1, and a drift check. It fetches nothing from this repository, so it needs no token: the installer copies the Semgrep rules into `.semgrep/asvs-baseline/`, and the drift check compares the version in `.asvs-baseline.json` with `BASELINE_VERSION` and verifies `.asvs-baseline.sha256` (SHA-256 of each managed file).
-- **Managed settings templates:** the `lichqt-security` marketplace, the plugin force-enabled, and a marketplace allowlist.
+- **Plugin distribution:** the installer adds the `security-baseline` marketplace and enables `asvs-baseline` in each application's `.claude/settings.json`. The baseline's GitHub repository is read from the `origin` remote of the checkout (or `--source`), so it works under any owner.
