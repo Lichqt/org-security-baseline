@@ -5,10 +5,10 @@ The organization's security baseline for code written by AI coding agents (Claud
 It works in three layers. Each one catches what the previous one misses:
 
 1. **Guidance.** The agent knows the rules while it writes:
-   - Claude Code: the `asvs-baseline` plugin with the `secure-coding` skill. Each repository's `.claude/settings.json` offers it to whoever opens the repository, so developers install nothing by hand.
    - Cursor: the generated `.cursor/rules/asvs-*.mdc` files.
-   - Any other agent: the `AGENTS.md` block.
-2. **Local review.** In Claude Code, when the agent ends a turn in which it wrote code, the plugin's `Stop` hook has a separate reviewer agent check those files against the ASVS rules and hands any findings back to it. Nothing has to be installed.
+   - Claude Code and any other agent: the `AGENTS.md` block, which points them to the same rule files.
+   - Optionally, the `asvs-baseline` Claude Code plugin adds the same rules as a skill, plus the `agent-asvs` auditor.
+2. **Local review.** In Claude Code, when the agent ends a turn in which it wrote code, a `Stop` hook in the repository's `.claude/settings.json` has a separate reviewer agent (on Haiku) check those files against the ASVS rules and hands any findings back to it. It comes with the repository: nothing has to be installed. Agent hooks are an experimental Claude Code feature.
 3. **CI check and accountability.** The reusable `asvs-baseline` CI workflow runs Semgrep, gitleaks, OSV-Scanner and a drift check on every pull request, whoever or whatever wrote the code. It never blocks a merge: a red check is the warning, and merging with it red is recorded as an accepted risk (see [Accepting a risk](#accepting-a-risk)).
 
 ## Contents
@@ -17,9 +17,9 @@ It works in three layers. Each one catches what the previous one misses:
 |---|---|
 | `plugins/asvs-baseline/skills/secure-coding/` | Write-time guidance: `SKILL.md` (procedure), `rules/core.md` (stack-independent rules per ASVS chapter, the single source for Cursor too), `packs/` (Next.js + Supabase, LLM features) |
 | `plugins/asvs-baseline/skills/agent-asvs/` | ASVS 5.0 auditor. A vendored copy (MIT, pinned commit in `VENDORED.md`) whose `reference/` holds the official requirement text |
-| `plugins/asvs-baseline/hooks/hooks.json` | Stop hook: a reviewer agent checks the files Claude wrote in the turn |
+| `templates/repo/claude-stop-hook.json` | The reviewer Stop hook the installer puts in each application's `.claude/settings.json` |
 | `plugins/asvs-baseline/semgrep/rules/` | Baseline Semgrep rules, each with a test file, copied into each application for CI |
-| `.claude-plugin/marketplace.json` | The marketplace `security-baseline` |
+| `.claude-plugin/marketplace.json` | The marketplace `security-baseline`, for the optional plugin |
 | `templates/repo/` | What `install-into-repo.mjs` puts in each application repository |
 | `scripts/install-into-repo.mjs` | Installs, updates or checks the baseline in one repository |
 | `scripts/check-asvs-refs.mjs` | Fails if any cited ASVS ID is not in ASVS 5.0.0 |
@@ -31,7 +31,7 @@ It works in three layers. Each one catches what the previous one misses:
 ### Organization (once)
 
 1. Host this repository on GitHub under your organization (below, `<owner>/org-security-baseline`) and tag the release `v1`. Nothing in it names an owner: the installer reads it from this checkout's `origin` remote.
-2. If the repository is private, go to its **Settings → Actions → General → Access** and allow access from repositories in the organization, so that they can call the reusable workflow. Members already have read access, which Claude Code uses to fetch the plugin. A public repository needs neither step. No token or secret is needed: CI never fetches files from this repository.
+2. If the repository is private, go to its **Settings → Actions → General → Access** and allow access from repositories in the organization, so that they can call the reusable workflow. A public repository does not need it. No token or secret is needed: CI never fetches files from this repository.
 
 ### Each application repository
 
@@ -42,9 +42,9 @@ node scripts/install-into-repo.mjs ../my-app --check    # exit 1 if the installe
 node scripts/install-into-repo.mjs ../my-app --source <owner>/org-security-baseline   # only when this checkout has no GitHub origin
 ```
 
-Besides the Cursor rules, `AGENTS.md` block and CI workflow, the installer adds this baseline's marketplace to the application's `.claude/settings.json` and enables the `asvs-baseline` plugin there, keeping every other setting. When someone opens the repository in Claude Code and trusts it, Claude Code offers to install the plugin.
+Besides the Cursor rules, `AGENTS.md` block and CI workflow, the installer adds the reviewer `Stop` hook to the application's `.claude/settings.json`, keeping every other setting and hook. Claude Code runs a repository's hooks once the person trusts the folder, so developers install nothing.
 
-To force the plugin on every machine regardless of the repository, add the same `extraKnownMarketplaces` and `enabledPlugins` entries to Claude Code managed settings (admin console or `managed-settings.json`; see the [Claude Code docs](https://code.claude.com/docs/en/settings)). The baseline does not need it.
+The `asvs-baseline` plugin is optional. A repository's settings cannot install a plugin, so whoever wants its skills runs `claude plugin marketplace add <owner>/org-security-baseline` and `claude plugin install asvs-baseline@security-baseline`. An organization can install it everywhere through Claude Code managed settings (`extraKnownMarketplaces` and `enabledPlugins`; see [plugins for organizations](https://code.claude.com/docs/en/plugins/org.md)).
 
 Then, on a feature branch of the application:
 1. Review and commit the generated files.

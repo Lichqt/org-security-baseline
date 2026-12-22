@@ -24,7 +24,6 @@ const SCANNED = [
   path.join(PLUGIN, "skills", "secure-coding"),
   path.join(PLUGIN, "semgrep", "rules"),
   path.join(ROOT, "templates"),
-  path.join(PLUGIN, "hooks"),
 ];
 const EXPLAIN = process.argv.includes("--explain");
 

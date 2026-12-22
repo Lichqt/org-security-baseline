@@ -24,6 +24,8 @@ function makeRepo(files) {
 }
 
 const SOURCE = "acme/org-security-baseline";
+const REVIEWER = "ASVS baseline: reviewing changed files...";
+const ourHooks = (settings) => (settings.hooks?.Stop ?? []).flatMap((g) => g.hooks).filter((h) => h.statusMessage === REVIEWER);
 
 /** Runs main() with console output silenced, against a fixed baseline repository unless opts sets one. */
 function run(opts) {
@@ -71,8 +73,11 @@ test("installs, keeps existing AGENTS.md content, and is idempotent", () => {
   assert.doesNotMatch(fs.readFileSync(path.join(repo, ".cursor/rules/asvs-nextjs-supabase.mdc"), "utf8"), /rules\/core\.md/);
   assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /uses: acme\/org-security-baseline\/\.github\/workflows\/asvs-baseline\.yml@v1\n/);
   const settings = JSON.parse(fs.readFileSync(path.join(repo, ".claude/settings.json"), "utf8"));
-  assert.deepEqual(settings.extraKnownMarketplaces["security-baseline"], { source: { source: "github", repo: SOURCE } });
-  assert.equal(settings.enabledPlugins["asvs-baseline@security-baseline"], true);
+  const [hook] = settings.hooks.Stop[0].hooks;
+  assert.equal(hook.type, "agent");
+  assert.equal(hook.model, "haiku");
+  assert.equal(hook.statusMessage, REVIEWER);
+  assert.ok(!("enabledPlugins" in settings) && !("extraKnownMarketplaces" in settings), "no plugin is declared");
   assert.equal(JSON.parse(fs.readFileSync(path.join(repo, ".asvs-baseline.json"), "utf8")).source, SOURCE);
 
   const before = snapshot(repo);
@@ -166,32 +171,53 @@ test("reads owner/repo from github.com remotes", () => {
   assert.equal(parseGithubRepo("https://github.com/acme"), null);
 });
 
-test("merges Claude settings, keeping other keys, and leaves correct files untouched", () => {
-  const current = `{\n  "permissions": { "allow": ["Bash(npm test)"] },\n  "enabledPlugins": { "other@market": false }\n}\n`;
-  const merged = JSON.parse(mergeClaudeSettings(current, SOURCE));
+test("merges the reviewer hook, keeping other settings and hooks, and leaves correct files untouched", () => {
+  const other = { type: "command", command: "npm run lint" };
+  const current = JSON.stringify({ permissions: { allow: ["Bash(npm test)"] }, hooks: { Stop: [{ hooks: [other] }], PreToolUse: [{ matcher: "Bash", hooks: [other] }] } }, null, 2) + "\n";
+  const merged = JSON.parse(mergeClaudeSettings(current));
   assert.deepEqual(merged.permissions, { allow: ["Bash(npm test)"] });
-  assert.equal(merged.enabledPlugins["other@market"], false);
-  assert.equal(merged.enabledPlugins["asvs-baseline@security-baseline"], true);
-  const done = mergeClaudeSettings(current, SOURCE);
-  assert.equal(mergeClaudeSettings(done.replace(/\n/g, "\n\n"), SOURCE), done.replace(/\n/g, "\n\n"), "already correct: formatting kept");
-  assert.throws(() => mergeClaudeSettings("{ nope", SOURCE), /not valid JSON/);
+  assert.deepEqual(merged.hooks.PreToolUse, [{ matcher: "Bash", hooks: [other] }]);
+  assert.deepEqual(merged.hooks.Stop[0], { hooks: [other] }, "an unrelated Stop hook stays first");
+  assert.equal(ourHooks(merged).length, 1);
+  const done = mergeClaudeSettings(current);
+  const reformatted = JSON.stringify(JSON.parse(done));
+  assert.equal(mergeClaudeSettings(reformatted), reformatted, "already correct: formatting kept");
+  assert.throws(() => mergeClaudeSettings("{ nope"), /not valid JSON/);
 });
 
-test("check reports a disabled plugin, and the source is remembered and can move", () => {
+test("replaces an older copy of the reviewer hook instead of adding a second one", () => {
+  const old = { type: "agent", prompt: "old prompt", statusMessage: REVIEWER };
+  const merged = JSON.parse(mergeClaudeSettings(JSON.stringify({ hooks: { Stop: [{ hooks: [old] }, { hooks: [old] }] } })));
+  assert.equal(ourHooks(merged).length, 1);
+  assert.notEqual(ourHooks(merged)[0].prompt, "old prompt");
+  assert.equal(merged.hooks.Stop.length, 1, "the emptied duplicate group is dropped");
+});
+
+test("removes the plugin entries written by earlier versions", () => {
+  const merged = JSON.parse(mergeClaudeSettings(JSON.stringify({
+    extraKnownMarketplaces: { "security-baseline": { source: { source: "github", repo: SOURCE } }, other: { source: { source: "github", repo: "x/y" } } },
+    enabledPlugins: { "asvs-baseline@security-baseline": true },
+  })));
+  assert.deepEqual(Object.keys(merged.extraKnownMarketplaces), ["other"]);
+  assert.ok(!("enabledPlugins" in merged));
+});
+
+test("check reports an edited or removed reviewer hook, and the source is remembered and can move", () => {
   const repo = makeRepo({ ".claude/settings.json": `{ "model": "opus" }\n` });
   run({ repo, packs: [] });
   const file = path.join(repo, ".claude/settings.json");
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).model, "opus");
   const settings = JSON.parse(fs.readFileSync(file, "utf8"));
-  settings.enabledPlugins["asvs-baseline@security-baseline"] = false;
+  ourHooks(settings)[0].model = "opus";
   fs.writeFileSync(file, JSON.stringify(settings));
-  assert.equal(run({ repo, check: true }), 1);
+  assert.equal(run({ repo, check: true }), 1, "edited hook");
+  fs.writeFileSync(file, JSON.stringify({ model: "opus" }));
+  assert.equal(run({ repo, check: true }), 1, "removed hook");
   run({ repo, keepSource: true });
   assert.equal(run({ repo, check: true }), 0);
 
   run({ repo, source: "neworg/org-security-baseline" });
   assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /uses: neworg\/org-security-baseline\//);
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).extraKnownMarketplaces["security-baseline"].source.repo, "neworg/org-security-baseline");
   run({ repo, keepSource: true });
   assert.equal(run({ repo, check: true }), 0, "the moved source is remembered");
 });
