@@ -95,7 +95,7 @@ test("warns once per session when tools are missing, without blocking", () => {
   const session = `missing-${Date.now()}`;
   const first = evaluate({ cwd: repo, session_id: session });
   assert.equal(first?.decision, undefined);
-  assert.match(first.systemMessage, /semgrep and gitleaks not installed/);
+  assert.match(first.systemMessage, /semgrep and gitleaks are not installed, so the ASVS baseline Stop check skipped them/);
   assert.equal(evaluate({ cwd: repo, session_id: session }), null);
 });
 

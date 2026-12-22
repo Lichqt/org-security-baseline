@@ -43,6 +43,8 @@ jobs:
         with:
           persist-credentials: false
       - run: semgrep --test --metrics=off plugins/asvs-baseline/semgrep/rules
+      - name: Negative cases produce no finding
+        run: semgrep scan --config plugins/asvs-baseline/semgrep/rules --metrics=off --disable-version-check --error plugins/asvs-baseline/semgrep/negative
 
   plugin:
     name: Plugin and marketplace manifests

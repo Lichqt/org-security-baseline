@@ -69,15 +69,9 @@ jobs:
         env:
           EXTRA_CONFIGS: ${{ inputs.semgrep-extra-configs }}
         run: |
-          extra=""
-          for c in $EXTRA_CONFIGS; do extra="$extra --config $c"; done
-          semgrep scan \
-            --config p/owasp-top-ten \
-            --config p/secrets \
-            --config .asvs-baseline/plugins/asvs-baseline/semgrep/rules \
-            $extra \
-            --exclude .asvs-baseline \
-            --metrics=off --disable-version-check --error
+          set -- --config p/owasp-top-ten --config p/secrets --config .asvs-baseline/plugins/asvs-baseline/semgrep/rules
+          for c in $EXTRA_CONFIGS; do set -- "$@" --config "$c"; done
+          semgrep scan "$@" --exclude .asvs-baseline --metrics=off --disable-version-check --error
 
   gitleaks:
     name: gitleaks (hard-coded secrets)
@@ -124,7 +118,15 @@ jobs:
           chmod +x "$RUNNER_TEMP/osv-scanner"
       - name: Scan lockfiles
         # Reviewed exceptions go in osv-scanner.toml ([[IgnoredVulns]] with id, reason and ignoreUntil).
-        run: '"$RUNNER_TEMP/osv-scanner" scan source -r .'
+        # Exit 128 means no lockfile or manifest was found: nothing to scan is not a failure.
+        run: |
+          rc=0
+          "$RUNNER_TEMP/osv-scanner" scan source -r . || rc=$?
+          if [ "$rc" -eq 128 ]; then
+            echo "::notice::OSV-Scanner found no lockfiles or manifests to scan."
+            exit 0
+          fi
+          exit "$rc"
 
   baseline-drift:
     name: Baseline files up to date

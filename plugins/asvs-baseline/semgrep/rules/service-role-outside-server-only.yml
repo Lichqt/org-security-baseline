@@ -1,5 +1,5 @@
-# Negative case verified manually (semgrep --test cannot hold an ok-only target):
-# a module starting with `import "server-only";` produces no finding.
+# Negative case (a module importing "server-only") lives in ../negative/, scanned with --error in CI,
+# because semgrep --test cannot hold a target with only "ok" annotations.
 rules:
   - id: service-role-outside-server-only
     languages: [typescript, javascript]

@@ -216,7 +216,7 @@ export function evaluate(input) {
   }
 
   const notes = [];
-  if (missing.length) notes.push(`${missing.join(" and ")} not installed, so the ASVS baseline Stop check skipped them (CI still runs them).`);
+  if (missing.length) notes.push(`${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not installed, so the ASVS baseline Stop check skipped ${missing.length > 1 ? "them" : "it"} (CI still runs ${missing.length > 1 ? "them" : "it"}).`);
   if (errors.length) notes.push(`ASVS baseline check could not complete: ${errors.join(" | ")}`);
   return notes.length ? noticeOnce(input.session_id, notes.join(" ")) : null;
 }
