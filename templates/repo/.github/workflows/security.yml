@@ -13,8 +13,3 @@ permissions:
 jobs:
   asvs-baseline:
     uses: kaplinskis/org-security-baseline/.github/workflows/asvs-baseline.yml@{{REF}}
-    with:
-      baseline-ref: {{REF}}
-    secrets:
-      # Read-only token for the baseline repository while it is private (organization secret).
-      ASVS_BASELINE_TOKEN: ${{ secrets.ASVS_BASELINE_TOKEN }}

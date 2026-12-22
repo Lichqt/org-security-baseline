@@ -4,10 +4,10 @@
 #   jobs:
 #     asvs-baseline:
 #       uses: kaplinskis/org-security-baseline/.github/workflows/asvs-baseline.yml@v1
-#       with:
-#         baseline-ref: v1
-#       secrets:
-#         ASVS_BASELINE_TOKEN: ${{ secrets.ASVS_BASELINE_TOKEN }}
+#
+# It fetches nothing from this repository: the installer copies the Semgrep rules into the
+# app (.semgrep/asvs-baseline/) and records the version in .asvs-baseline.json and the file hashes
+# in .asvs-baseline.sha256. The baseline-drift job checks both against BASELINE_VERSION below.
 #
 # Every tool is pinned: actions by commit SHA, the Semgrep image by digest, and the
 # gitleaks and OSV-Scanner binaries by SHA-256. To upgrade, change the version and
@@ -17,10 +17,6 @@ name: asvs-baseline
 on:
   workflow_call:
     inputs:
-      baseline-ref:
-        description: Ref of org-security-baseline to take the Semgrep rules and installer from. Keep it equal to the @ref in `uses:`.
-        type: string
-        default: v1
       semgrep-extra-configs:
         description: Extra Semgrep configs, space-separated (for example "p/typescript rules/semgrep").
         type: string
@@ -29,16 +25,13 @@ on:
         description: Scan the whole git history (true) or only the commits of this push or pull request (false).
         type: boolean
         default: true
-    secrets:
-      ASVS_BASELINE_TOKEN:
-        description: Read-only token for org-security-baseline. Needed while that repository is private.
-        required: false
 
 permissions:
   contents: read
 
 env:
-  BASELINE_REPO: kaplinskis/org-security-baseline
+  # Must equal the version in plugins/asvs-baseline/.claude-plugin/plugin.json (checked by self-test).
+  BASELINE_VERSION: 1.0.0
   GITLEAKS_VERSION: 8.30.1
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
   OSV_SCANNER_VERSION: 2.8.1
@@ -56,22 +49,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Checkout baseline rules
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.BASELINE_REPO }}
-          ref: ${{ inputs.baseline-ref }}
-          token: ${{ secrets.ASVS_BASELINE_TOKEN || github.token }}
-          path: .asvs-baseline
-          sparse-checkout: plugins/asvs-baseline/semgrep/rules
-          persist-credentials: false
       - name: Scan
         env:
           EXTRA_CONFIGS: ${{ inputs.semgrep-extra-configs }}
         run: |
-          set -- --config p/owasp-top-ten --config p/secrets --config .asvs-baseline/plugins/asvs-baseline/semgrep/rules
+          set -- --config p/owasp-top-ten --config p/secrets --config .semgrep/asvs-baseline
           for c in $EXTRA_CONFIGS; do set -- "$@" --config "$c"; done
-          semgrep scan "$@" --exclude .asvs-baseline --metrics=off --disable-version-check --error
+          semgrep scan "$@" --exclude .semgrep/asvs-baseline --metrics=off --disable-version-check --error
 
   gitleaks:
     name: gitleaks (hard-coded secrets)
@@ -94,7 +78,7 @@ jobs:
           FULL_HISTORY: ${{ inputs.gitleaks-full-history }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          args=(git . --redact --no-banner --exit-code 1)
+          args=(git . --redact --verbose --no-banner --exit-code 1)
           [ -f .gitleaksignore ] && args+=(--gitleaks-ignore-path .gitleaksignore)
           if [ "$FULL_HISTORY" != "true" ] && [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
             args+=(--log-opts="${BASE_SHA}..HEAD")
@@ -137,17 +121,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Checkout baseline
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.BASELINE_REPO }}
-          ref: ${{ inputs.baseline-ref }}
-          token: ${{ secrets.ASVS_BASELINE_TOKEN || github.token }}
-          path: .asvs-baseline
-          persist-credentials: false
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - name: Check
-        run: node .asvs-baseline/scripts/install-into-repo.mjs . --check
+      - name: Check version and file hashes
+        run: |
+          fix="Run: node <org-security-baseline>/scripts/install-into-repo.mjs . (from the baseline checkout at v${BASELINE_VERSION}) and commit the result."
+          if [ ! -f .asvs-baseline.json ] || [ ! -f .asvs-baseline.sha256 ]; then
+            echo "::error::.asvs-baseline.json or .asvs-baseline.sha256 is missing. $fix"
+            exit 1
+          fi
+          installed=$(jq -r '.version // "none"' .asvs-baseline.json)
+          if [ "$installed" != "$BASELINE_VERSION" ]; then
+            echo "::error::This repository has ASVS baseline $installed; the current version is $BASELINE_VERSION. $fix"
+            exit 1
+          fi
+          if ! sha256sum --check --strict --quiet .asvs-baseline.sha256; then
+            echo "::error::Files managed by the ASVS baseline were edited or deleted. $fix"
+            exit 1
+          fi
+          echo "ASVS baseline $BASELINE_VERSION is installed and unmodified."

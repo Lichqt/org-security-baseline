@@ -32,9 +32,8 @@ It works in three layers. Each one catches what the previous one misses:
 ### Organization (once)
 
 1. Push this repository to `kaplinskis/org-security-baseline` as a private repository, and tag the release `v1`.
-2. Repository settings, **Actions → General → Access**: allow access from repositories in the organization, so that they can call the reusable workflow.
-3. Create an organization secret `ASVS_BASELINE_TOKEN`: a fine-grained token or GitHub App token with read-only `contents` access to this repository only. CI uses it to fetch the Semgrep rules and the installer. It is not needed if the repository becomes internal or public.
-4. Roll out the managed settings (see [managed/README.md](managed/README.md)).
+2. Repository settings, **Actions → General → Access**: allow access from repositories in the organization, so that they can call the reusable workflow. No token or secret is needed: CI never fetches files from this repository.
+3. Roll out the managed settings (see [managed/README.md](managed/README.md)).
 
 ### Each application repository
 
@@ -58,7 +57,7 @@ Existing repositories may have findings on the first run:
 | What | How |
 |---|---|
 | ASVS version | Watch releases of [OWASP/ASVS](https://github.com/OWASP/ASVS). Update the vendored `agent-asvs` (review the upstream diff from the pinned commit), then `rules/core.md` and the packs, then the expected count in `check-asvs-refs.mjs`. |
-| Rules or packs | Edit `rules/core.md` or `packs/*.md`, bump `plugin.json` `version` and `CHANGELOG.md`, tag. Re-run `install-into-repo.mjs` in each repository. CI's drift check flags repositories still on the old version. |
+| Rules or packs | Edit `rules/core.md`, `packs/*.md` or `semgrep/rules/`. Bump `version` in `plugin.json` and `BASELINE_VERSION` in `asvs-baseline.yml` together (a test checks they match), update `CHANGELOG.md`, and move the `v1` tag. From then on every repository's `security` check fails until someone re-runs `install-into-repo.mjs` there on a feature branch and merges the result. |
 | Tool versions | Change version and SHA-256 together in both workflows, taking the hash from the official release checksums file. Actions are pinned by commit SHA, and the Semgrep image by digest. |
 | Breaking changes | Tag `v2` and move repositories with `--ref v2`. `v1` keeps working. |
 
