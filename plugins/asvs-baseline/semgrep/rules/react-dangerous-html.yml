@@ -19,3 +19,16 @@ rules:
           <$EL dangerouslySetInnerHTML={{__html: $P.sanitize(...)}} />
       - pattern-not: |
           <$EL dangerouslySetInnerHTML={{__html: sanitizeHtml(...)}} />
+      # The sanitized value may be computed earlier in the same scope.
+      - pattern-not-inside: |
+          const $X = $P.sanitize(...);
+          ...
+      - pattern-not-inside: |
+          const $X = sanitizeHtml(...);
+          ...
+      - pattern-not-inside: |
+          const $X = useMemo(() => $P.sanitize(...), ...);
+          ...
+      - pattern-not-inside: |
+          const $X = useMemo(() => sanitizeHtml(...), ...);
+          ...

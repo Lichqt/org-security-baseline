@@ -10,7 +10,7 @@ First version of the baseline. ASVS fixed at OWASP ASVS 5.0.0, level L2 by defau
   - `rules/core.md`: stack-independent rules for V1–V17.
   - `packs/nextjs-supabase.md` and `packs/llm-features.md` (OWASP Top 10 for LLM Applications 2026).
 - **Skill `agent-asvs`:** vendored auditor, upstream commit `aac9ace`.
-- **Stop hook:** Semgrep (`p/owasp-top-ten` plus the baseline rules) and gitleaks run on the changed files.
+- **Stop hook:** Semgrep (`p/owasp-top-ten` plus the baseline rules) and gitleaks run on the changed files. After a block, the next Stop re-checks the fix and reports what is left to the user without blocking again.
 - **Semgrep rules:**
   - `secret-env-in-client-code`
   - `next-public-secret-env`

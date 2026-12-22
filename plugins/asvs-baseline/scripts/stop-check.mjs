@@ -8,8 +8,9 @@
  *   - gitleaks: hard-coded secrets (V13.3), with secrets redacted in the output
  *
  * Findings block the stop and are handed back to the agent as the reason, so it
- * fixes them before finishing. Missing tools never block: the user sees a
- * one-time notice per session instead.
+ * fixes them before finishing. The Stop after that block (stop_hook_active) scans
+ * again but only tells the user what is left, so it can never loop. Missing tools
+ * never block: the user sees a one-time notice per session instead.
  *
  * Environment:
  *   ASVS_BASELINE_STOP_CHECK=off        disable the hook
@@ -178,7 +179,6 @@ function noticeOnce(sessionId, message) {
  */
 export function evaluate(input) {
   if (process.env.ASVS_BASELINE_STOP_CHECK === "off") return null;
-  if (input.stop_hook_active) return null;
   const cwd = input.cwd || process.cwd();
   const files = changedFiles(cwd);
   if (!files || files.length === 0) return null;
@@ -204,6 +204,15 @@ export function evaluate(input) {
   if (findings.length > 0) {
     const shown = findings.slice(0, MAX_REPORTED);
     const more = findings.length > shown.length ? `\n…and ${findings.length - shown.length} more.` : "";
+    // A Stop that follows this hook's own block re-checks the fix but never blocks
+    // again, so the agent cannot loop: what is left goes to the user instead.
+    if (input.stop_hook_active) {
+      return {
+        systemMessage:
+          `ASVS baseline check: ${findings.length} issue(s) remain after the agent's fix attempt:\n` +
+          `${shown.join("\n")}${more}\nCI will block them too; ask the agent to fix them or suppress them with a reason.`,
+      };
+    }
     return {
       decision: "block",
       reason:

@@ -57,9 +57,13 @@ beforeEach(() => {
   process.env.ASVS_BASELINE_GITLEAKS_BIN = fakeGitleaks;
 });
 
-test("does nothing when stop_hook_active is set (no loops)", () => {
+test("re-checks after its own block but only notifies, never blocks again (no loops)", () => {
   const repo = makeRepo();
   fs.writeFileSync(path.join(repo, "a.tsx"), "<div dangerouslySetInnerHTML={x} />");
+  const out = evaluate({ cwd: repo, stop_hook_active: true, session_id: "s1" });
+  assert.equal(out?.decision, undefined);
+  assert.match(out.systemMessage, /1 issue\(s\) remain after the agent's fix attempt:\n\[semgrep react-dangerous-html\] a\.tsx:1/);
+  fs.writeFileSync(path.join(repo, "a.tsx"), "<div>{x}</div>");
   assert.equal(evaluate({ cwd: repo, stop_hook_active: true, session_id: "s1" }), null);
 });
 
