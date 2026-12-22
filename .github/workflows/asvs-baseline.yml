@@ -82,6 +82,10 @@ jobs:
           [ -f .gitleaksignore ] && args+=(--gitleaks-ignore-path .gitleaksignore)
           if [ "$FULL_HISTORY" != "true" ] && [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
             args+=(--log-opts="${BASE_SHA}..HEAD")
+          else
+            # Without log options gitleaks runs `git log --all`, and the full-history
+            # checkout fetched every branch: other branches' secrets would fail this one.
+            args+=(--log-opts=HEAD)
           fi
           "$RUNNER_TEMP/gitleaks" "${args[@]}"
 
