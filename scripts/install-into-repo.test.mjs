@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, detectPacks, upsertBlock, parseGithubRepo, mergeClaudeSettings } from "./install-into-repo.mjs";
+import { main, detectPacks, upsertBlock, parseGithubRepo, mergeClaudeSettings, mergeCursorHooks } from "./install-into-repo.mjs";
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "asvs-install-test-"));
 after(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -220,6 +220,45 @@ test("check reports an edited or removed reviewer hook, and the source is rememb
   assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /uses: neworg\/org-security-baseline\//);
   run({ repo, keepSource: true });
   assert.equal(run({ repo, check: true }), 0, "the moved source is remembered");
+});
+
+const cursorOurs = (config, event) => (config.hooks?.[event] ?? []).filter((h) => h.command?.includes("asvs-review.mjs"));
+
+test("writes the Cursor hooks and their script, keeping other hooks, without duplicates", () => {
+  const other = { command: "npm run lint" };
+  const repo = makeRepo({ ".cursor/hooks.json": JSON.stringify({ version: 1, hooks: { stop: [other], beforeShellExecution: [other] } }) });
+  run({ repo, packs: [] });
+  const config = JSON.parse(fs.readFileSync(path.join(repo, ".cursor/hooks.json"), "utf8"));
+  assert.equal(config.version, 1);
+  assert.deepEqual(config.hooks.beforeShellExecution, [other]);
+  assert.deepEqual(config.hooks.stop[0], other, "an unrelated stop hook stays first");
+  assert.equal(cursorOurs(config, "stop").length, 1);
+  assert.match(cursorOurs(config, "stop")[0].command, /^node \.cursor\/hooks\/asvs-review\.mjs stop$/);
+  assert.equal(cursorOurs(config, "afterFileEdit").length, 1);
+  assert.ok(fs.existsSync(path.join(repo, ".cursor/hooks/asvs-review.mjs")));
+  assert.match(fs.readFileSync(path.join(repo, ".asvs-baseline.sha256"), "utf8"), / {2}\.cursor\/hooks\/asvs-review\.mjs\n/);
+
+  const stale = { version: 1, hooks: { stop: [{ command: "node old/asvs-review.mjs stop" }, { command: "node .cursor/hooks/asvs-review.mjs stop" }] } };
+  const merged = JSON.parse(mergeCursorHooks(JSON.stringify(stale)));
+  assert.equal(merged.hooks.stop.length, 1, "an older copy is replaced, not duplicated");
+  const done = JSON.stringify(JSON.parse(mergeCursorHooks(null)));
+  assert.equal(mergeCursorHooks(done), done, "already correct: formatting kept");
+  assert.throws(() => mergeCursorHooks("{ nope"), /not valid JSON/);
+});
+
+test("check reports edited or removed Cursor hooks", () => {
+  const repo = makeRepo({});
+  run({ repo, packs: [] });
+  const hooks = path.join(repo, ".cursor/hooks.json");
+  const script = path.join(repo, ".cursor/hooks/asvs-review.mjs");
+  const good = { hooks: fs.readFileSync(hooks, "utf8"), script: fs.readFileSync(script, "utf8") };
+  fs.writeFileSync(hooks, JSON.stringify({ version: 1, hooks: {} }));
+  assert.equal(run({ repo, check: true }), 1, "removed hooks");
+  fs.writeFileSync(hooks, good.hooks);
+  fs.writeFileSync(script, good.script.replace("once per turn", "never"));
+  assert.equal(run({ repo, check: true }), 1, "edited script");
+  fs.writeFileSync(script, good.script);
+  assert.equal(run({ repo, check: true }), 0);
 });
 
 test("rejects a malformed --source", () => {
