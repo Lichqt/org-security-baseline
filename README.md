@@ -6,7 +6,7 @@ It works in two layers. The second catches what the first misses:
 
 1. **Guidance.** The agent knows the rules while it writes:
    - Cursor: the generated `.cursor/rules/asvs-*.mdc` files.
-   - Claude Code: the same rules generated into `.claude/rules/asvs-*.md`. Claude Code loads `asvs-core.md` at the start of every session, as Cursor does with `alwaysApply`, and each pack when it works on files matching the pack's `paths`, as Cursor does with globs.
+   - Claude Code: the same rules generated into `.claude/rules/asvs-*.md`. Claude Code loads `asvs-core.md` at the start of every session, as Cursor does with `alwaysApply`, and each pack when it works on files matching the pack's `paths`, as Cursor does with globs. A pack without globs (`llm-features`) is always loaded in Claude Code; Cursor applies it when the change matches its description.
    - Any other agent: the `AGENTS.md` block points it to the same rule files.
    - Optionally, the `asvs-baseline` Claude Code plugin adds the same rules as a skill, plus the `agent-asvs` auditor.
 2. **CI check and accountability.** The reusable `asvs-baseline` CI workflow runs Semgrep, gitleaks, OSV-Scanner and a drift check on every pull request, whoever or whatever wrote the code. It never blocks a merge: a red check is the warning, and merging with it red is recorded as an accepted risk (see [Accepting a risk](#accepting-a-risk)).
@@ -46,7 +46,7 @@ Besides the rules for Cursor (`.cursor/rules/`) and Claude Code (`.claude/rules/
 The `asvs-baseline` plugin is optional. A repository's settings cannot install a plugin, so whoever wants its skills runs `claude plugin marketplace add <owner>/org-security-baseline` and `claude plugin install asvs-baseline@security-baseline`. An organization can install it everywhere through Claude Code managed settings (`extraKnownMarketplaces` and `enabledPlugins`; see [plugins for organizations](https://code.claude.com/docs/en/plugins/org.md)).
 
 Then, on a feature branch of the application:
-1. Review and commit the generated files.
+1. Review and commit the generated files, `.cursor/rules/` and `.claude/rules/` included. If `.gitignore` excludes `.claude/` or `.cursor/`, add exceptions for those `rules/` folders, or the agents of everyone else will not get the rules.
 2. Fill in `docs/security/asvs/README.md` (owner, scope, N/A requirements).
 
 Existing repositories may have findings on the first run:

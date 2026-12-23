@@ -8,7 +8,7 @@
     {
       "name": "asvs-baseline",
       "source": "./plugins/asvs-baseline",
-      "description": "Secure-coding guidance, ASVS 5.0 auditor and a Stop-hook security check for every repository."
+      "description": "Optional skills: ASVS 5.0 secure-coding guidance and an ASVS 5.0 auditor."
     }
   ]
 }

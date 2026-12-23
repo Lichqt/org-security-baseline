@@ -20,7 +20,7 @@ First version of the baseline. ASVS fixed at OWASP ASVS 5.0.0, level L2 by defau
 
 ### Rollout and CI
 
-- **Repository templates:** `AGENTS.md` block, Cursor rules, `security` workflow, PR checklist, ASVS record skeleton.
+- **Repository templates:** `AGENTS.md` block, rules for Cursor and Claude Code, `security` workflow, PR checklist, ASVS record skeleton.
 - **Checks never block a merge.** On red, the pull request gets a summary comment that asks for `/accept-risk <reason>`; merging with red or unfinished checks opens a `security-risk-accepted` issue with who merged, what failed and the reason.
 - **Reusable workflow `asvs-baseline`:** Semgrep 1.190.0, gitleaks 8.30.1, OSV-Scanner 2.8.1, and a drift check. It fetches nothing from this repository, so it needs no token: the installer copies the Semgrep rules into `.semgrep/asvs-baseline/`, and the drift check compares the version in `.asvs-baseline.json` with `BASELINE_VERSION` and verifies `.asvs-baseline.sha256` (SHA-256 of each managed file).
 - **Same rules in Claude Code and Cursor:** the installer writes the rules both to `.cursor/rules/asvs-*.mdc` and to `.claude/rules/asvs-*.md`. Claude Code loads the core rules at the start of every session, as Cursor does with `alwaysApply`, and each pack for files matching its `paths`, as Cursor does with globs. The baseline installs no hooks: Semgrep, gitleaks and OSV-Scanner run in CI.
