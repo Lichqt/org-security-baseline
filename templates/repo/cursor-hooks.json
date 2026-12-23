@@ -1,4 +1,0 @@
-{
-  "afterFileEdit": { "command": "node .cursor/hooks/asvs-review.mjs record", "timeout": 10 },
-  "stop": { "command": "node .cursor/hooks/asvs-review.mjs stop", "timeout": 10 }
-}

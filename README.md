@@ -2,23 +2,21 @@
 
 The organization's security baseline for code written by AI coding agents (Claude Code and Cursor) and by people: **OWASP ASVS 5.0.0, level L2 by default**.
 
-It works in three layers. Each one catches what the previous one misses:
+It works in two layers. The second catches what the first misses:
 
 1. **Guidance.** The agent knows the rules while it writes:
    - Cursor: the generated `.cursor/rules/asvs-*.mdc` files.
-   - Claude Code and any other agent: the `AGENTS.md` block, which points them to the same rule files.
+   - Claude Code: the same rules generated into `.claude/rules/asvs-*.md`. Claude Code loads `asvs-core.md` at the start of every session, as Cursor does with `alwaysApply`, and each pack when it works on files matching the pack's `paths`, as Cursor does with globs.
+   - Any other agent: the `AGENTS.md` block points it to the same rule files.
    - Optionally, the `asvs-baseline` Claude Code plugin adds the same rules as a skill, plus the `agent-asvs` auditor.
-2. **Local review.** In Claude Code, when the agent ends a turn in which it wrote code, a `Stop` hook in the repository's `.claude/settings.json` has a separate reviewer agent (on Haiku) check those files against the ASVS rules and hands any findings back to it. It comes with the repository: nothing has to be installed. Agent hooks are an experimental Claude Code feature. In Cursor, which has no model-based hooks, `.cursor/hooks.json` does the same with the agent itself: after a turn that edited code, a `stop` hook sends it a message asking it to review those files against the rules, once per turn.
-3. **CI check and accountability.** The reusable `asvs-baseline` CI workflow runs Semgrep, gitleaks, OSV-Scanner and a drift check on every pull request, whoever or whatever wrote the code. It never blocks a merge: a red check is the warning, and merging with it red is recorded as an accepted risk (see [Accepting a risk](#accepting-a-risk)).
+2. **CI check and accountability.** The reusable `asvs-baseline` CI workflow runs Semgrep, gitleaks, OSV-Scanner and a drift check on every pull request, whoever or whatever wrote the code. It never blocks a merge: a red check is the warning, and merging with it red is recorded as an accepted risk (see [Accepting a risk](#accepting-a-risk)).
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `plugins/asvs-baseline/skills/secure-coding/` | Write-time guidance: `SKILL.md` (procedure), `rules/core.md` (stack-independent rules per ASVS chapter, the single source for Cursor too), `packs/` (Next.js + Supabase, LLM features) |
+| `plugins/asvs-baseline/skills/secure-coding/` | Write-time guidance: `SKILL.md` (procedure), `rules/core.md` (stack-independent rules per ASVS chapter, the single source for the Cursor and Claude Code rule files), `packs/` (Next.js + Supabase, LLM features) |
 | `plugins/asvs-baseline/skills/agent-asvs/` | ASVS 5.0 auditor. A vendored copy (MIT, pinned commit in `VENDORED.md`) whose `reference/` holds the official requirement text |
-| `templates/repo/claude-stop-hook.json` | The reviewer Stop hook the installer puts in each application's `.claude/settings.json` |
-| `templates/repo/cursor-hooks.json`, `templates/repo/cursor/asvs-review.mjs` | The Cursor hooks the installer puts in each application's `.cursor/hooks.json`, and the dependency-free Node script they run (copied to `.cursor/hooks/asvs-review.mjs`) |
 | `plugins/asvs-baseline/semgrep/rules/` | Baseline Semgrep rules, each with a test file, copied into each application for CI |
 | `.claude-plugin/marketplace.json` | The marketplace `security-baseline`, for the optional plugin |
 | `templates/repo/` | What `install-into-repo.mjs` puts in each application repository |
@@ -43,7 +41,7 @@ node scripts/install-into-repo.mjs ../my-app --check    # exit 1 if the installe
 node scripts/install-into-repo.mjs ../my-app --source <owner>/org-security-baseline   # only when this checkout has no GitHub origin
 ```
 
-Besides the Cursor rules, `AGENTS.md` block and CI workflow, the installer adds the reviewer `Stop` hook to the application's `.claude/settings.json`, keeping every other setting and hook. Claude Code runs a repository's hooks once the person trusts the folder, so developers install nothing. For Cursor it adds the `afterFileEdit` and `stop` hooks to `.cursor/hooks.json`, also keeping other hooks, and copies their script; they need Node, which a JavaScript project already has, and if a hook fails Cursor carries on without it.
+Besides the rules for Cursor (`.cursor/rules/`) and Claude Code (`.claude/rules/`) and the CI workflow, the installer writes the `AGENTS.md` block and creates `CLAUDE.md` as `@AGENTS.md` when it is missing (it warns when an existing `CLAUDE.md` does not import `AGENTS.md`). Developers install nothing. The baseline adds no hooks: the rules stop most problems while the agent writes, and the CI covers the rest. Claude Code does not load `CLAUDE.md` or rules from a folder laid out like one of its session scratchpads, so try the baseline in a normal checkout.
 
 The `asvs-baseline` plugin is optional. A repository's settings cannot install a plugin, so whoever wants its skills runs `claude plugin marketplace add <owner>/org-security-baseline` and `claude plugin install asvs-baseline@security-baseline`. An organization can install it everywhere through Claude Code managed settings (`extraKnownMarketplaces` and `enabledPlugins`; see [plugins for organizations](https://code.claude.com/docs/en/plugins/org.md)).
 
@@ -68,7 +66,7 @@ List open accepted risks with the issue filter `is:open label:security-risk-acce
 
 1. Transfer the repository (for example from a personal account to the organization) and keep the `v1` tag.
 2. If it is private, set **Actions → General → Access** as above.
-3. In each application, on a feature branch, re-run `install-into-repo.mjs` from a checkout of the moved repository with `--source <new-owner>/org-security-baseline` (the application remembers the old one), and merge the result. It rewrites the `uses:` line of the `security` workflow and the marketplace in `.claude/settings.json`.
+3. In each application, on a feature branch, re-run `install-into-repo.mjs` from a checkout of the moved repository with `--source <new-owner>/org-security-baseline` (the application remembers the old one), and merge the result. It rewrites the `uses:` line of the `security` workflow.
 
 ## Updating
 

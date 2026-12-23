@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, detectPacks, upsertBlock, parseGithubRepo, mergeClaudeSettings, mergeCursorHooks } from "./install-into-repo.mjs";
+import { main, detectPacks, upsertBlock, parseGithubRepo } from "./install-into-repo.mjs";
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "asvs-install-test-"));
 after(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -24,8 +24,6 @@ function makeRepo(files) {
 }
 
 const SOURCE = "acme/org-security-baseline";
-const REVIEWER = "ASVS baseline: reviewing changed files...";
-const ourHooks = (settings) => (settings.hooks?.Stop ?? []).flatMap((g) => g.hooks).filter((h) => h.statusMessage === REVIEWER);
 
 /** Runs main() with console output silenced, against a fixed baseline repository unless opts sets one. */
 function run(opts) {
@@ -72,12 +70,6 @@ test("installs, keeps existing AGENTS.md content, and is idempotent", () => {
   assert.match(core, /# Procedure\n\n## While writing/);
   assert.doesNotMatch(fs.readFileSync(path.join(repo, ".cursor/rules/asvs-nextjs-supabase.mdc"), "utf8"), /rules\/core\.md/);
   assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /uses: acme\/org-security-baseline\/\.github\/workflows\/asvs-baseline\.yml@v1\n/);
-  const settings = JSON.parse(fs.readFileSync(path.join(repo, ".claude/settings.json"), "utf8"));
-  const [hook] = settings.hooks.Stop[0].hooks;
-  assert.equal(hook.type, "agent");
-  assert.equal(hook.model, "haiku");
-  assert.equal(hook.statusMessage, REVIEWER);
-  assert.ok(!("enabledPlugins" in settings) && !("extraKnownMarketplaces" in settings), "no plugin is declared");
   assert.equal(JSON.parse(fs.readFileSync(path.join(repo, ".asvs-baseline.json"), "utf8")).source, SOURCE);
 
   const before = snapshot(repo);
@@ -171,94 +163,30 @@ test("reads owner/repo from github.com remotes", () => {
   assert.equal(parseGithubRepo("https://github.com/acme"), null);
 });
 
-test("merges the reviewer hook, keeping other settings and hooks, and leaves correct files untouched", () => {
-  const other = { type: "command", command: "npm run lint" };
-  const current = JSON.stringify({ permissions: { allow: ["Bash(npm test)"] }, hooks: { Stop: [{ hooks: [other] }], PreToolUse: [{ matcher: "Bash", hooks: [other] }] } }, null, 2) + "\n";
-  const merged = JSON.parse(mergeClaudeSettings(current));
-  assert.deepEqual(merged.permissions, { allow: ["Bash(npm test)"] });
-  assert.deepEqual(merged.hooks.PreToolUse, [{ matcher: "Bash", hooks: [other] }]);
-  assert.deepEqual(merged.hooks.Stop[0], { hooks: [other] }, "an unrelated Stop hook stays first");
-  assert.equal(ourHooks(merged).length, 1);
-  const done = mergeClaudeSettings(current);
-  const reformatted = JSON.stringify(JSON.parse(done));
-  assert.equal(mergeClaudeSettings(reformatted), reformatted, "already correct: formatting kept");
-  assert.throws(() => mergeClaudeSettings("{ nope"), /not valid JSON/);
-});
-
-test("replaces an older copy of the reviewer hook instead of adding a second one", () => {
-  const old = { type: "agent", prompt: "old prompt", statusMessage: REVIEWER };
-  const merged = JSON.parse(mergeClaudeSettings(JSON.stringify({ hooks: { Stop: [{ hooks: [old] }, { hooks: [old] }] } })));
-  assert.equal(ourHooks(merged).length, 1);
-  assert.notEqual(ourHooks(merged)[0].prompt, "old prompt");
-  assert.equal(merged.hooks.Stop.length, 1, "the emptied duplicate group is dropped");
-});
-
-test("removes the plugin entries written by earlier versions", () => {
-  const merged = JSON.parse(mergeClaudeSettings(JSON.stringify({
-    extraKnownMarketplaces: { "security-baseline": { source: { source: "github", repo: SOURCE } }, other: { source: { source: "github", repo: "x/y" } } },
-    enabledPlugins: { "asvs-baseline@security-baseline": true },
-  })));
-  assert.deepEqual(Object.keys(merged.extraKnownMarketplaces), ["other"]);
-  assert.ok(!("enabledPlugins" in merged));
-});
-
-test("check reports an edited or removed reviewer hook, and the source is remembered and can move", () => {
-  const repo = makeRepo({ ".claude/settings.json": `{ "model": "opus" }\n` });
+test("writes the same rules for Claude Code, packs scoped by paths, and no hooks", () => {
+  const repo = makeRepo({});
+  run({ repo, packs: ["nextjs-supabase", "llm-features"] });
+  const read = (rel) => fs.readFileSync(path.join(repo, rel), "utf8");
+  const body = (text) => text.slice(text.indexOf("<!-- Generated"));
+  assert.equal(body(read(".claude/rules/asvs-core.md")), body(read(".cursor/rules/asvs-core.mdc")), "same core rules as Cursor");
+  assert.match(read(".claude/rules/asvs-core.md"), /^<!-- Generated/, "core: no paths, always loaded");
+  assert.match(read(".claude/rules/asvs-nextjs-supabase.md"), /^---\npaths:\n {2}- "\*\*\/\*\.ts"\n(.+\n)*---\n/);
+  assert.match(read(".claude/rules/asvs-llm-features.md"), /^<!-- Generated/, "a pack without globs is always loaded");
+  assert.doesNotMatch(read("AGENTS.md"), /^@/m, "no import line");
+  for (const rel of [".claude/settings.json", ".cursor/hooks.json"]) assert.ok(!fs.existsSync(path.join(repo, rel)), `${rel} is not written`);
   run({ repo, packs: [] });
-  const file = path.join(repo, ".claude/settings.json");
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).model, "opus");
-  const settings = JSON.parse(fs.readFileSync(file, "utf8"));
-  ourHooks(settings)[0].model = "opus";
-  fs.writeFileSync(file, JSON.stringify(settings));
-  assert.equal(run({ repo, check: true }), 1, "edited hook");
-  fs.writeFileSync(file, JSON.stringify({ model: "opus" }));
-  assert.equal(run({ repo, check: true }), 1, "removed hook");
-  run({ repo, keepSource: true });
-  assert.equal(run({ repo, check: true }), 0);
+  assert.ok(!fs.existsSync(path.join(repo, ".claude/rules/asvs-nextjs-supabase.md")), "rules of dropped packs are removed");
+  assert.ok(!fs.existsSync(path.join(repo, ".claude/rules/asvs-llm-features.md")));
+});
 
+test("the source is remembered and can move", () => {
+  const repo = makeRepo({});
+  run({ repo, packs: [] });
+  assert.equal(run({ repo, check: true }), 0);
   run({ repo, source: "neworg/org-security-baseline" });
   assert.match(fs.readFileSync(path.join(repo, ".github/workflows/security.yml"), "utf8"), /uses: neworg\/org-security-baseline\//);
   run({ repo, keepSource: true });
   assert.equal(run({ repo, check: true }), 0, "the moved source is remembered");
-});
-
-const cursorOurs = (config, event) => (config.hooks?.[event] ?? []).filter((h) => h.command?.includes("asvs-review.mjs"));
-
-test("writes the Cursor hooks and their script, keeping other hooks, without duplicates", () => {
-  const other = { command: "npm run lint" };
-  const repo = makeRepo({ ".cursor/hooks.json": JSON.stringify({ version: 1, hooks: { stop: [other], beforeShellExecution: [other] } }) });
-  run({ repo, packs: [] });
-  const config = JSON.parse(fs.readFileSync(path.join(repo, ".cursor/hooks.json"), "utf8"));
-  assert.equal(config.version, 1);
-  assert.deepEqual(config.hooks.beforeShellExecution, [other]);
-  assert.deepEqual(config.hooks.stop[0], other, "an unrelated stop hook stays first");
-  assert.equal(cursorOurs(config, "stop").length, 1);
-  assert.match(cursorOurs(config, "stop")[0].command, /^node \.cursor\/hooks\/asvs-review\.mjs stop$/);
-  assert.equal(cursorOurs(config, "afterFileEdit").length, 1);
-  assert.ok(fs.existsSync(path.join(repo, ".cursor/hooks/asvs-review.mjs")));
-  assert.match(fs.readFileSync(path.join(repo, ".asvs-baseline.sha256"), "utf8"), / {2}\.cursor\/hooks\/asvs-review\.mjs\n/);
-
-  const stale = { version: 1, hooks: { stop: [{ command: "node old/asvs-review.mjs stop" }, { command: "node .cursor/hooks/asvs-review.mjs stop" }] } };
-  const merged = JSON.parse(mergeCursorHooks(JSON.stringify(stale)));
-  assert.equal(merged.hooks.stop.length, 1, "an older copy is replaced, not duplicated");
-  const done = JSON.stringify(JSON.parse(mergeCursorHooks(null)));
-  assert.equal(mergeCursorHooks(done), done, "already correct: formatting kept");
-  assert.throws(() => mergeCursorHooks("{ nope"), /not valid JSON/);
-});
-
-test("check reports edited or removed Cursor hooks", () => {
-  const repo = makeRepo({});
-  run({ repo, packs: [] });
-  const hooks = path.join(repo, ".cursor/hooks.json");
-  const script = path.join(repo, ".cursor/hooks/asvs-review.mjs");
-  const good = { hooks: fs.readFileSync(hooks, "utf8"), script: fs.readFileSync(script, "utf8") };
-  fs.writeFileSync(hooks, JSON.stringify({ version: 1, hooks: {} }));
-  assert.equal(run({ repo, check: true }), 1, "removed hooks");
-  fs.writeFileSync(hooks, good.hooks);
-  fs.writeFileSync(script, good.script.replace("once per turn", "never"));
-  assert.equal(run({ repo, check: true }), 1, "edited script");
-  fs.writeFileSync(script, good.script);
-  assert.equal(run({ repo, check: true }), 0);
 });
 
 test("rejects a malformed --source", () => {

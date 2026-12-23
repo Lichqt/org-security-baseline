@@ -47,7 +47,7 @@ Check your change against this list and fix what fails:
 - Errors are generic to the client and logged on the server. Security failures are logged. No empty `catch`.
 - New dependencies come from a trusted registry, are pinned, and have no known critical vulnerability.
 
-In Claude Code, the plugin's Stop hook runs Semgrep and gitleaks on the files you changed. In every tool, CI runs the same checks on the pull request. Fix what they report, or justify each suppression to the user.
+CI runs Semgrep, gitleaks and OSV-Scanner on the pull request. Fix what they report, or justify each suppression to the user.
 
 ## 5. When a requirement cannot be met
 
