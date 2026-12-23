@@ -6,4 +6,4 @@ All code in this repository must meet **OWASP ASVS 5.0.0 at level {{LEVEL}}**. T
 
 The `security` CI workflow (Semgrep, gitleaks, OSV-Scanner) runs on every pull request. Fix a red check before merging: merging with it red is recorded as an accepted risk in a `security-risk-accepted` issue. Do not weaken or skip a check to make it pass. Fix the code, or explain the suppression in the pull request.
 
-Installed by org-security-baseline {{VERSION}} with packs: {{PACKS}}. Do not edit between the markers: run `install-into-repo.mjs` from the baseline repository instead.
+Installed by org-security-baseline {{VERSION}} with packs: {{PACKS}}. Do not edit between the markers: run `npx -y github:{{BASELINE_REPO}}#{{REF}}` in the repository instead (Node 20 or later).

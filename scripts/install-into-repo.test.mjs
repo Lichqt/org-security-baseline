@@ -3,12 +3,13 @@
  */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, detectPacks, upsertBlock, parseGithubRepo } from "./install-into-repo.mjs";
+import { main, detectPacks, upsertBlock, parseGithubRepo, parseArgs, sourceFromNpx } from "./install-into-repo.mjs";
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "asvs-install-test-"));
 after(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -148,7 +149,10 @@ test("the reusable workflow expects the version the installer writes", () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const workflow = fs.readFileSync(path.join(root, ".github/workflows/asvs-baseline.yml"), "utf8");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugins/asvs-baseline/.claude-plugin/plugin.json"), "utf8"));
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(workflow.match(/^\s+BASELINE_VERSION: (\S+)$/m)?.[1], plugin.version);
+  assert.equal(pkg.version, plugin.version, "package.json, which npx runs, has the same version");
+  assert.equal(pkg.bin["asvs-baseline"], "scripts/install-into-repo.mjs");
 });
 
 test("reads owner/repo from github.com remotes", () => {
@@ -191,4 +195,48 @@ test("the source is remembered and can move", () => {
 
 test("rejects a malformed --source", () => {
   assert.throws(() => run({ repo: makeRepo({}), packs: [], source: "not a repo" }), /--source must look like owner\/repo/);
+});
+
+test("installs into the current folder when no folder is given", () => {
+  assert.equal(parseArgs([]).repo, ".");
+  assert.equal(parseArgs(["--check"]).repo, ".");
+  assert.throws(() => parseArgs(["--pr"]), /Unknown option: --pr/);
+});
+
+test("a re-run adds the packs of new dependencies; --packs sets the exact list", () => {
+  const repo = makeRepo({ "package.json": JSON.stringify({ dependencies: { next: "16" } }) });
+  run({ repo });
+  const state = () => JSON.parse(fs.readFileSync(path.join(repo, ".asvs-baseline.json"), "utf8")).packs;
+  assert.deepEqual(state(), ["nextjs-supabase"]);
+  fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ dependencies: { next: "16", ai: "5" } }));
+  run({ repo });
+  assert.deepEqual(state(), ["nextjs-supabase", "llm-features"]);
+  assert.ok(fs.existsSync(path.join(repo, ".claude/rules/asvs-llm-features.md")));
+  run({ repo, packs: ["llm-features"] });
+  assert.deepEqual(state(), ["llm-features"], "--packs can drop a pack even when the dependency is there");
+});
+
+test("finds the repository npx fetched the baseline from", () => {
+  const modules = path.join(makeRepo({}), "node_modules");
+  const root = path.join(modules, "org-security-baseline");
+  fs.mkdirSync(root, { recursive: true });
+  assert.equal(sourceFromNpx(root), null, "no lock file");
+  fs.writeFileSync(path.join(modules, ".package-lock.json"), JSON.stringify({
+    packages: { "node_modules/org-security-baseline": { resolved: "git+ssh://git@github.com/acme/org-security-baseline.git#0123abc" } },
+  }));
+  assert.equal(sourceFromNpx(root), "acme/org-security-baseline");
+});
+
+test("adds .gitignore exceptions so the agent rules get committed", { skip: spawnSync("git", ["--version"]).status !== 0 }, () => {
+  const repo = makeRepo({ ".gitignore": "node_modules/\n.claude/\n" });
+  spawnSync("git", ["init", "-q", repo]);
+  const ignored = (rel) => spawnSync("git", ["-C", repo, "check-ignore", "-q", rel]).status === 0;
+  run({ repo, packs: [] });
+  assert.ok(!ignored(".claude/rules/asvs-core.md"), "rules are no longer ignored");
+  assert.ok(ignored(".claude/settings.local.json"), "the rest of .claude/ stays ignored");
+  assert.ok(!ignored(".cursor/rules/asvs-core.mdc"));
+  const gitignore = fs.readFileSync(path.join(repo, ".gitignore"), "utf8");
+  assert.match(gitignore, /^node_modules\/\n\.claude\/\n\n# asvs-baseline: .+\n!\.claude\/\n\.claude\/\*\n!\.claude\/rules\/\n$/);
+  run({ repo });
+  assert.equal(fs.readFileSync(path.join(repo, ".gitignore"), "utf8"), gitignore, "a second run adds nothing");
 });

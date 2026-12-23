@@ -1,5 +1,5 @@
 # Reusable workflow: organization security baseline (OWASP ASVS 5.0).
-# Called from each app repository's .github/workflows/security.yml (installed by install-into-repo.mjs):
+# Called from each app repository's .github/workflows/security.yml (written by the installer, scripts/install-into-repo.mjs):
 #
 #   jobs:
 #     asvs-baseline:
@@ -138,7 +138,9 @@ jobs:
           persist-credentials: false
       - name: Check version and file hashes
         run: |
-          fix="Run: node <org-security-baseline>/scripts/install-into-repo.mjs . (from the baseline checkout at v${BASELINE_VERSION}) and commit the result."
+          cmd=$(jq -r '"npx -y github:\(.source // "<owner>/org-security-baseline")#\(.ref // "v1")"' .asvs-baseline.json 2>/dev/null) \
+            || cmd="npx -y github:<owner>/org-security-baseline#v1"
+          fix="Run in the repository: $cmd (baseline v${BASELINE_VERSION}), then commit the result on a branch."
           if [ ! -f .asvs-baseline.json ] || [ ! -f .asvs-baseline.sha256 ]; then
             echo "::error::.asvs-baseline.json or .asvs-baseline.sha256 is missing. $fix"
             exit 1
